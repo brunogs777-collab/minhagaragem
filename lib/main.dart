@@ -1100,12 +1100,12 @@ class HomeView extends StatelessWidget {
   final void Function(String) onBrand;
 
   Widget stat(String n, String l) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(color: const Color(0x26FFFFFF), borderRadius: BorderRadius.circular(12)),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(color: const Color(0x26FFFFFF), borderRadius: BorderRadius.circular(14)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(n, style: ts(Colors.white, 15, FontWeight.w900)),
+          Text(n, style: ts(Colors.white, 16, FontWeight.w900)),
           const SizedBox(width: 6),
-          Text(l, style: ts(const Color(0xDDFFFFFF), 12.5)),
+          Text(l, style: ts(const Color(0xDDFFFFFF), 13)),
         ]),
       );
 
@@ -1115,17 +1115,17 @@ class HomeView extends StatelessWidget {
     return Expanded(
       child: AppCard(
         onTap: () => onBrand(b),
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(18),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: Text(b, style: ts(p.text, 14, FontWeight.w800))),
-            Icon(Icons.chevron_right, size: 20, color: p.sub),
+            Expanded(child: Text(b, style: ts(p.text, 15, FontWeight.w800))),
+            Icon(Icons.chevron_right, size: 22, color: p.sub),
           ]),
-          const SizedBox(height: 10),
-          Text('$units', style: ts(p.text, 30, FontWeight.w900)),
-          Text('${garage.owned(b).length} modelos', style: ts(p.sub, 12)),
-          const SizedBox(height: 10),
-          Bar(total == 0 ? 0.0 : units / total, height: 6),
+          const SizedBox(height: 8),
+          Text('$units', style: ts(p.text, 36, FontWeight.w900)),
+          Text('${garage.owned(b).length} modelos', style: ts(p.sub, 13)),
+          const SizedBox(height: 12),
+          Bar(total == 0 ? 0.0 : units / total, height: 8),
         ]),
       ),
     );
@@ -1133,17 +1133,17 @@ class HomeView extends StatelessWidget {
 
   Widget tile(Pal p, IconData icon, String label, VoidCallback onTap) => AppCard(
         onTap: onTap,
-        padding: const EdgeInsets.all(8),
-        radius: 18,
+        padding: const EdgeInsets.all(12),
+        radius: 22,
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           Container(
-            width: 42,
-            height: 42,
+            width: 52,
+            height: 52,
             decoration: BoxDecoration(color: Color.lerp(p.card, p.accent, .16), shape: BoxShape.circle),
-            child: Icon(icon, size: 22, color: p.accent),
+            child: Icon(icon, size: 28, color: p.accent),
           ),
-          const SizedBox(height: 8),
-          Text(label, textAlign: TextAlign.center, maxLines: 2, style: ts(p.text, 12, FontWeight.w700)),
+          const SizedBox(height: 10),
+          Text(label, textAlign: TextAlign.center, maxLines: 2, style: ts(p.text, 14, FontWeight.w700)),
         ]),
       );
 
@@ -1170,22 +1170,22 @@ class HomeView extends StatelessWidget {
           Container(
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(28),
               gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF7E1019), Color(0xFFD32030)]),
             ),
             child: Stack(children: [
               Positioned.fill(child: CustomPaint(painter: StripesPainter())),
               Padding(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(24),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('SUA COLEÇÃO', style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 2.4)),
-                  const SizedBox(height: 4),
+                  Text('SUA COLEÇÃO', style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 3.0)),
+                  const SizedBox(height: 6),
                   Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    Text('$units', style: const TextStyle(color: Colors.white, fontSize: 56, height: 1, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic)),
+                    Text('$units', style: const TextStyle(color: Colors.white, fontSize: 64, height: 1, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic)),
                     const SizedBox(width: 10),
-                    Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(units == 1 ? 'miniatura' : 'miniaturas', style: ts(Colors.white, 16, FontWeight.w700))),
+                    Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(units == 1 ? 'miniatura' : 'miniaturas', style: ts(Colors.white, 17, FontWeight.w700))),
                   ]),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     stat('${owned.length}', 'modelos'),
                     stat('$favs', 'favoritos'),
@@ -1277,12 +1277,12 @@ class HomeView extends StatelessWidget {
           Row(children: [brandCard(p, brands[0]), const SizedBox(width: 12), brandCard(p, brands[1])]),
           sectionTitle(p, 'Acesso rápido'),
           GridView.count(
-            crossAxisCount: 3,
+            crossAxisCount: 2,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 1.05,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 1.65,
             children: [
               tile(p, Icons.add, 'Novo carrinho', () => go(context, CarFormPage(brand: brand))),
               tile(p, Icons.qr_code_scanner, 'Já tenho esse?', () => go(context, CheckPage(brand: brand, autoScan: true))),
@@ -1295,24 +1295,24 @@ class HomeView extends StatelessWidget {
           if (recent.isNotEmpty) ...[
             sectionTitle(p, 'Adicionados recentemente'),
             SizedBox(
-              height: 172,
+              height: 196,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: recent.length,
                 separatorBuilder: (_, __) => const SizedBox(width: 12),
                 itemBuilder: (_, i) => SizedBox(
-                  width: 130,
+                  width: 150,
                   child: AppCard(
                     padding: EdgeInsets.zero,
-                    radius: 18,
+                    radius: 20,
                     onTap: () => go(context, CarFormPage(car: recent[i])),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Expanded(child: SizedBox(width: double.infinity, child: CarImage(car: recent[i], silhouette: const Size(70, 35)))),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(recent[i].name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(p.text, 13, FontWeight.w800)),
-                          Text(recent[i].brand, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(p.sub, 11.5)),
+                          Text(recent[i].name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(p.text, 14, FontWeight.w800)),
+                          Text(recent[i].brand, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(p.sub, 12.5)),
                         ]),
                       ),
                     ]),
