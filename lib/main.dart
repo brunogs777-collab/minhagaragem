@@ -672,6 +672,11 @@ class EmptyState extends StatelessWidget {
   }
 }
 
+// Monograma "CP" premium — Coleção na Pista.
+// Sem carro: letras brancas em negrito máximo, itálico esportivo,
+// sobre o mesmo quadrado vermelho em degradê do app.
+// Fonte do sistema em peso máximo, sem pacote novo, para o build
+// não precisar de nenhuma dependência extra.
 class LogoMark extends StatelessWidget {
   const LogoMark({super.key});
 
@@ -683,9 +688,12 @@ class LogoMark extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(13),
         gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [const Color(0xFF7E1019), Pal.of(context).accent]),
+        border: Border.all(color: Colors.white.withAlpha(56), width: 1),
+        boxShadow: [BoxShadow(color: Pal.of(context).accent.withAlpha(89), blurRadius: 10, offset: const Offset(0, 3))],
       ),
       alignment: Alignment.center,
-      child: CustomPaint(size: const Size(28, 14), painter: CarPainter(Colors.white, const Color(0xFF7E1019))),
+      child: Text('CP',
+          style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, letterSpacing: -1.5, height: 1)),
     );
   }
 }
@@ -1050,7 +1058,7 @@ class _ShellState extends State<Shell> {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('COLEÇÃO NA PISTA',
-                      style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, letterSpacing: 2.2)),
+                      style: TextStyle(color: p.accent, fontSize: 12, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, letterSpacing: 3.0)),
                   Text(titles[tab], maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(p.text, 22, FontWeight.w800)),
                 ]),
               ),
@@ -2110,7 +2118,7 @@ class _ScanPageState extends State<ScanPage> {
               }, tip: 'Fechar'),
               const SizedBox(width: 12),
               Text('COLEÇÃO NA PISTA',
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, letterSpacing: 2.2)),
+                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, letterSpacing: 3.0)),
             ]),
           ),
         ),
