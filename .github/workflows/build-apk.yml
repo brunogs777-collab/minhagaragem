@@ -28,7 +28,7 @@ jobs:
 
       - name: Instalar dependências
         working-directory: build_app
-        run: flutter pub add shared_preferences image_picker path_provider mobile_scanner google_mobile_ads url_launcher share_plus
+        run: flutter pub add shared_preferences image_picker path_provider mobile_scanner google_mobile_ads url_launcher share_plus archive file_picker 
 
       - name: Chave de assinatura fixa (permite atualizar o app sem perder os dados)
         working-directory: build_app
