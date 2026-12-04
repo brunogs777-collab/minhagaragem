@@ -875,11 +875,7 @@ Future<void> exportFullBackup(BuildContext context) async {
       photos++;
     }
   }
-  final zipBytes = ZipEncoder().encode(archive);
-  if (zipBytes == null) {
-    snack(context, 'Não consegui criar o backup. Tente de novo.');
-    return;
-  }
+  final zipBytes = ZipEncoder().encodeBytes(archive);
   final now = DateTime.now();
   final name = 'colecao-na-pista-backup-${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}.zip';
   final dir = await getTemporaryDirectory();
@@ -892,14 +888,18 @@ Future<void> exportFullBackup(BuildContext context) async {
 // Restaura um backup .zip criado pelo app. SUBSTITUI a coleção atual deste
 // celular — por isso mostra o que tem dentro do arquivo e pede confirmação.
 Future<void> importFullBackup(BuildContext context) async {
-  final result = await FilePicker.platform.pickFiles(
+  final files = await FilePicker.pickFiles(
     type: FileType.custom,
     allowedExtensions: ['zip'],
-    withData: true,
   );
-  if (result == null || result.files.isEmpty) return;
-  final picked = result.files.single;
-  List<int>? bytes = picked.bytes;
+  if (files.isEmpty) return;
+  final picked = files.single;
+  List<int>? bytes;
+  try {
+    bytes = await picked.readAsBytes();
+  } catch (_) {
+    bytes = null;
+  }
   bytes ??= picked.path != null ? await File(picked.path!).readAsBytes() : null;
   if (bytes == null) {
     snack(context, 'Não consegui ler esse arquivo.');
@@ -925,7 +925,7 @@ Future<void> importFullBackup(BuildContext context) async {
   }
   Map<String, dynamic> data;
   try {
-    data = jsonDecode(utf8.decode(entry.content as List<int>)) as Map<String, dynamic>;
+    data = jsonDecode(utf8.decode(entry.content)) as Map<String, dynamic>;
   } catch (_) {
     snack(context, 'Não consegui ler os dados dentro desse backup.');
     return;
@@ -961,7 +961,7 @@ Ele SUBSTITUI a coleção atual deste celular. Se você já tem carrinhos aqui q
       if (!f.isFile || !f.name.startsWith('fotos/')) continue;
       final name = f.name.substring('fotos/'.length);
       if (name.isEmpty || name.contains('/')) continue;
-      await File('${garage.docsPath}/$name').writeAsBytes(f.content as List<int>);
+      await File('${garage.docsPath}/$name').writeAsBytes(f.content);
     }
     final totals = <String, int>{};
     ((data['totals'] as Map?) ?? {}).forEach((k, v) => totals[k.toString()] = (v as num).toInt());
