@@ -976,6 +976,50 @@ Future<Found?> lookupBarcode(String code) async {
   }
 }
 
+// Busca o modelo pelo número do toy na Hot Wheels Wiki (API pública, sem chave).
+// O código de barras é o mesmo para vários modelos, mas o número do toy é único:
+// a busca devolve a página do modelo (ex.: JJH56 -> Dino 206 GT) e a foto dela.
+Future<Found?> lookupToy(String raw) async {
+  final m = RegExp(r'[A-Za-z]{2,4}\d{2,4}').firstMatch(raw.toUpperCase());
+  if (m == null) return null;
+  final toy = m.group(0)!;
+  final q = Uri.encodeQueryComponent(toy);
+  final rawSearch = await httpBytes('https://hotwheels.fandom.com/api.php?action=query&format=json&list=search&srsearch=$q&srlimit=5', max: 800000);
+  if (rawSearch == null) return null;
+  try {
+    final j = jsonDecode(utf8.decode(rawSearch));
+    final results = j is Map ? j['query']?['search'] : null;
+    if (results is! List) return null;
+    String? title;
+    for (final r in results) {
+      if (r is! Map) continue;
+      final t = (r['title'] ?? '').toString().trim();
+      if (t.isEmpty) continue;
+      final low = t.toLowerCase();
+      if (low.contains('mini collection') || low.contains('designs')) continue;
+      title = t;
+      break;
+    }
+    if (title == null) return null;
+    final tq = Uri.encodeQueryComponent(title);
+    final rawImg = await httpBytes('https://hotwheels.fandom.com/api.php?action=query&format=json&prop=pageimages&titles=$tq&pithumbsize=600', max: 800000);
+    String? img;
+    if (rawImg != null) {
+      final ij = jsonDecode(utf8.decode(rawImg));
+      final pages = ij is Map ? ij['query']?['pages'] : null;
+      if (pages is Map) {
+        for (final p in pages.values) {
+          if (p is Map && p['thumbnail'] is Map) img = (p['thumbnail']['source'] ?? '').toString();
+          if (img != null && img.isNotEmpty) break;
+        }
+      }
+    }
+    return Found(title: title, name: cleanTitle(title), imageUrl: img);
+  } catch (_) {
+    return null;
+  }
+}
+
 // Gira a foto em passos de 90° e salva na pasta do app (formato PNG).
 Future<String> savePhotoRotated(String path, int turns) async {
   var data = Uint8List.fromList(await File(path).readAsBytes());
@@ -1843,20 +1887,11 @@ class _CarFormPageState extends State<CarFormPage> {
     }
   }
 
-  // Busca nome, marca, cor e foto do carrinho online pelo código de barras.
-  // Não preenche nada sozinho: mostra o que achou e pede confirmação, porque
-  // o código de barras é o mesmo para vários modelos (o que identifica o
-  // carrinho de verdade é o número do toy, na base e na cartelinha).
-  Future<void> lookup({bool quiet = false}) async {
-    final v = code.text.trim();
-    if (!RegExp(r'^\d{8,}$').hasMatch(v)) {
-      if (!quiet) snack(context, 'Digite ou escaneie um código de barras (só números) primeiro');
-      return;
-    }
-    setState(() => searching = true);
-    final r = await lookupBarcode(v);
+  // Mostra o que a busca online achou e pede confirmação antes de preencher.
+  // Não preenche nada sozinho: o código de barras é o mesmo para vários modelos.
+  Future<void> confirmFound(Found r) async {
     String? tmp;
-    if (r != null && r.imageUrl != null && picked == null && (car?.photo ?? '').isEmpty) {
+    if (r.imageUrl != null && picked == null && (car?.photo ?? '').isEmpty) {
       final bytes = await httpBytes(r.imageUrl!);
       if (bytes != null) {
         final dir = await getTemporaryDirectory();
@@ -1866,11 +1901,6 @@ class _CarFormPageState extends State<CarFormPage> {
       }
     }
     if (!mounted) return;
-    setState(() => searching = false);
-    if (r == null) {
-      snack(context, 'Não achei um modelo exato para esse código. O código de barras é o mesmo para vários modelos — preencha com o nome da cartelinha e o número do toy.');
-      return;
-    }
     final p = Pal.of(context);
     final imgPath = tmp; // final: dentro do diálogo o caminho continua sendo String
     final ok = await showDialog<bool>(
@@ -1888,7 +1918,7 @@ class _CarFormPageState extends State<CarFormPage> {
             if (r.brand != null) Text('Marca: ${r.brand}', style: ts(p.sub, 13)),
             if (r.color != null) Text('Cor: ${r.color}', style: ts(p.sub, 13)),
             const SizedBox(height: 12),
-            Text('O código de barras é o mesmo para vários modelos. Se não for o seu carrinho, toque em "Preencher à mão" e digite o nome da cartelinha e o número do toy — ou tire a sua própria foto.', style: ts(p.sub, 13)),
+            Text('Se não for o seu carrinho, toque em "Preencher à mão" e digite o nome da cartelinha e o número do toy — ou tire a sua própria foto.', style: ts(p.sub, 13)),
           ]),
         ),
         actions: [
@@ -1918,6 +1948,43 @@ class _CarFormPageState extends State<CarFormPage> {
       }
     });
     snack(context, 'Dados confirmados. Confira o nome e a foto antes de salvar.');
+  }
+
+  // Busca nome, marca, cor e foto do carrinho online pelo código de barras.
+  Future<void> lookup({bool quiet = false}) async {
+    final v = code.text.trim();
+    if (!RegExp(r'^\d{8,}$').hasMatch(v)) {
+      if (!quiet) snack(context, 'Digite ou escaneie um código de barras (só números) primeiro');
+      return;
+    }
+    setState(() => searching = true);
+    final r = await lookupBarcode(v);
+    if (!mounted) return;
+    setState(() => searching = false);
+    if (r == null) {
+      snack(context, 'Não achei um modelo exato para esse código. O código de barras é o mesmo para vários modelos — tente buscar pelo número do toy.');
+      return;
+    }
+    await confirmFound(r);
+  }
+
+  // Busca o modelo pelo número do toy (ex.: JJH56) na Hot Wheels Wiki.
+  // É a busca mais certa: o número do toy é único de cada modelo.
+  Future<void> lookupByToy() async {
+    final v = toy.text.trim();
+    if (v.isEmpty) {
+      snack(context, 'Digite o número do toy primeiro (ex.: JJH56, na base do carrinho)');
+      return;
+    }
+    setState(() => searching = true);
+    final r = await lookupToy(v);
+    if (!mounted) return;
+    setState(() => searching = false);
+    if (r == null) {
+      snack(context, 'Não achei esse número do toy na busca online. Confira o número e tente de novo, ou preencha à mão.');
+      return;
+    }
+    await confirmFound(r);
   }
 
   Future<void> pick(ImageSource source) async {
@@ -2116,6 +2183,8 @@ class _CarFormPageState extends State<CarFormPage> {
           ghost(p, searching ? 'Buscando dados online...' : 'Buscar dados e foto online', searching ? null : () => lookup(), icon: Icons.cloud_download_outlined),
           fieldLabel(p, 'Número do toy (impresso na base do carrinho)'),
           input(p, toy, 'Útil para carrinho solto, sem cartela'),
+          const SizedBox(height: 10),
+          ghost(p, searching ? 'Buscando pelo toy...' : 'Buscar pelo número do toy', searching ? null : lookupByToy, icon: Icons.search_outlined),
         ]),
         section(p, 'Status e quantidade', Icons.flag_outlined, [
           fieldLabel(p, 'Marcador'),
