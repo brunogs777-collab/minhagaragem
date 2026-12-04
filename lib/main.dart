@@ -445,14 +445,14 @@ Color tint(Pal p, Color c) => Color.lerp(p.card2, c, p.bg.computeLuminance() < .
 
 InputDecoration field(Pal p, String hint, [IconData? icon]) {
   OutlineInputBorder b(Color c, [double w = 1]) =>
-      OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: c, width: w));
+      OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide(color: c, width: w));
   return InputDecoration(
     hintText: hint,
     hintStyle: TextStyle(color: p.sub),
     prefixIcon: icon == null ? null : Icon(icon, color: p.sub),
     filled: true,
     fillColor: p.card2,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
     border: b(p.line),
     enabledBorder: b(p.line),
     focusedBorder: b(p.accent, 1.6),
@@ -460,7 +460,7 @@ InputDecoration field(Pal p, String hint, [IconData? icon]) {
 }
 
 Widget fieldLabel(Pal p, String t) =>
-    Padding(padding: const EdgeInsets.only(top: 14, bottom: 6), child: Text(t, style: ts(p.sub, 12.5, FontWeight.w700)));
+    Padding(padding: const EdgeInsets.only(top: 18, bottom: 8), child: Text(t, style: ts(p.sub, 13.5, FontWeight.w700)));
 
 Widget input(Pal p, TextEditingController c, String hint, {int lines = 1, TextInputType? type}) =>
     TextField(controller: c, minLines: lines, maxLines: lines, keyboardType: type, decoration: field(p, hint));
@@ -1420,7 +1420,7 @@ class _CollectionViewState extends State<CollectionView> {
             ),
           ),
           SizedBox(
-            height: 40,
+            height: 48,
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1437,7 +1437,7 @@ class _CollectionViewState extends State<CollectionView> {
             padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Text('${list.length} de ${all.length} modelos · $units unidades', style: ts(p.sub, 12.5)),
+              child: Text('${list.length} de ${all.length} modelos · $units unidades', style: ts(p.sub, 13.5)),
             ),
           ),
           Expanded(
@@ -1449,7 +1449,7 @@ class _CollectionViewState extends State<CollectionView> {
                 : GridView.builder(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
                     gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 0.58),
+                        crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 0.52),
                     itemCount: list.length,
                     itemBuilder: (_, i) => CarCard(car: list[i]),
                   ),
@@ -1475,9 +1475,9 @@ class FavButton extends StatelessWidget {
         garage.changed();
       },
       icon: AnimatedScale(
-        scale: car.fav ? 1.15 : 1.0,
+        scale: car.fav ? 1.2 : 1.0,
         duration: const Duration(milliseconds: 180),
-        child: Icon(car.fav ? Icons.favorite : Icons.favorite_border, size: 20, color: car.fav ? const Color(0xFFFF6B77) : Colors.white),
+        child: Icon(car.fav ? Icons.favorite : Icons.favorite_border, size: 24, color: car.fav ? const Color(0xFFFF6B77) : Colors.white),
       ),
     );
   }
@@ -1514,9 +1514,14 @@ class CarCard extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(car.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(p.text, 15, FontWeight.w800)),
+            Text(car.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(p.text, 16, FontWeight.w800)),
             const SizedBox(height: 2),
-            Text(car.series.isEmpty ? car.brand : '${car.brand} · ${car.series}', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(p.sub, 12)),
+            Text(car.series.isEmpty ? car.brand : '${car.brand} · ${car.series}', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(p.sub, 13)),
+            if (parsePriceValue(car.price) > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(fmtBRL(parsePriceValue(car.price) * car.qty), style: ts(p.accent, 13, FontWeight.w800)),
+              ),
             if (id.isNotEmpty)
               Text(id, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.sub, fontSize: 11, fontFamily: 'monospace', letterSpacing: .4)),
           ]),
@@ -1931,29 +1936,29 @@ class _CarFormPageState extends State<CarFormPage> {
   }
 
   Widget section(Pal p, String title, IconData icon, List<Widget> children) => Padding(
-        padding: const EdgeInsets.only(top: 14),
+        padding: const EdgeInsets.only(top: 18),
         child: AppCard(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Icon(icon, size: 18, color: p.accent),
-              const SizedBox(width: 8),
-              Text(title, style: ts(p.text, 15, FontWeight.w800)),
+              Icon(icon, size: 22, color: p.accent),
+              const SizedBox(width: 10),
+              Text(title, style: ts(p.text, 17, FontWeight.w800)),
             ]),
             ...children,
           ]),
         ),
       );
 
-  Widget colorDots(Pal p) => Wrap(spacing: 12, runSpacing: 12, children: [
+  Widget colorDots(Pal p) => Wrap(spacing: 14, runSpacing: 14, children: [
         for (final e in carColors.entries)
           GestureDetector(
             onTap: () => setState(() => color = e.key),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
-                width: 40,
-                height: 40,
+                width: 46,
+                height: 46,
                 decoration: BoxDecoration(
                   color: e.value,
                   shape: BoxShape.circle,
@@ -1961,7 +1966,7 @@ class _CarFormPageState extends State<CarFormPage> {
                 ),
               ),
               const SizedBox(height: 4),
-              Text(e.key, style: ts(color == e.key ? p.text : p.sub, 10.5, FontWeight.w700)),
+              Text(e.key, style: ts(color == e.key ? p.text : p.sub, 11.5, FontWeight.w700)),
             ]),
           ),
       ]);
@@ -1971,8 +1976,8 @@ class _CarFormPageState extends State<CarFormPage> {
         child: Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: ts(p.text, 14.5, FontWeight.w700)),
-              Text(sub, style: ts(p.sub, 12)),
+              Text(title, style: ts(p.text, 15.5, FontWeight.w700)),
+              Text(sub, style: ts(p.sub, 13)),
             ]),
           ),
           Switch(value: v, onChanged: f),
