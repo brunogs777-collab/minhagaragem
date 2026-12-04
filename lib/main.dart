@@ -1,5 +1,5 @@
 // Coleção na Pista – versão 2 (redesign) – Flutter, Android + iOS
-// Pacotes: flutter pub add shared_preferences image_picker path_provider mobile_scanner url_launcher share_plus
+// Pacotes: flutter pub add shared_preferences image_picker path_provider mobile_scanner url_launcher share_plus archive file_picker
 // (sem google_mobile_ads: app pago, sem propaganda)
 // Ajustes de Android (minSdk, internet, nome do app e assinatura fixa) são feitos pelo workflow build-apk.yml.
 import 'dart:convert';
@@ -11,6 +11,8 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:archive/archive.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -845,6 +847,142 @@ Future<void> exportBackup(BuildContext context) async {
   await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: 'text/csv')]));
 }
 
+// Backup completo: tudo num arquivo .zip — carrinhos, totais das séries,
+// tema e as fotos. O arquivo é compartilhado para você guardar onde quiser
+// (Drive, WhatsApp, e-mail). Para voltar os dados, use "Restaurar".
+Future<void> exportFullBackup(BuildContext context) async {
+  if (garage.cars.isEmpty) {
+    snack(context, 'Ainda não há nada para guardar no backup');
+    return;
+  }
+  final data = {
+    'app': 'colecao-na-pista',
+    'version': 1,
+    'date': DateTime.now().toIso8601String(),
+    'dark': themeCtl.dark,
+    'totals': garage.totals,
+    'cars': garage.cars.map((c) => c.toJson()).toList(),
+  };
+  final archive = Archive();
+  final jsonBytes = utf8.encode(jsonEncode(data));
+  archive.addFile(ArchiveFile('backup.json', jsonBytes.length, jsonBytes));
+  var photos = 0;
+  for (final c in garage.cars) {
+    final f = garage.photoOf(c);
+    if (f != null && f.existsSync()) {
+      final bytes = await f.readAsBytes();
+      archive.addFile(ArchiveFile('fotos/${c.photo}', bytes.length, bytes));
+      photos++;
+    }
+  }
+  final zipBytes = ZipEncoder().encode(archive);
+  if (zipBytes == null) {
+    snack(context, 'Não consegui criar o backup. Tente de novo.');
+    return;
+  }
+  final now = DateTime.now();
+  final name = 'colecao-na-pista-backup-${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}.zip';
+  final dir = await getTemporaryDirectory();
+  final file = File('${dir.path}/$name');
+  await file.writeAsBytes(zipBytes);
+  await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'application/zip')], subject: 'Backup Coleção na Pista'));
+  if (context.mounted) snack(context, 'Backup pronto: ${garage.cars.length} carrinhos e $photos fotos. Guarde o arquivo num lugar seguro.');
+}
+
+// Restaura um backup .zip criado pelo app. SUBSTITUI a coleção atual deste
+// celular — por isso mostra o que tem dentro do arquivo e pede confirmação.
+Future<void> importFullBackup(BuildContext context) async {
+  final result = await FilePicker.platform.pickFiles(
+    type: FileType.custom,
+    allowedExtensions: ['zip'],
+    withData: true,
+  );
+  if (result == null || result.files.isEmpty) return;
+  final picked = result.files.single;
+  List<int>? bytes = picked.bytes;
+  bytes ??= picked.path != null ? await File(picked.path!).readAsBytes() : null;
+  if (bytes == null) {
+    snack(context, 'Não consegui ler esse arquivo.');
+    return;
+  }
+  Archive archive;
+  try {
+    archive = ZipDecoder().decodeBytes(bytes);
+  } catch (_) {
+    snack(context, 'Esse arquivo não parece um backup .zip válido.');
+    return;
+  }
+  ArchiveFile? entry;
+  for (final f in archive.files) {
+    if (f.isFile && f.name == 'backup.json') {
+      entry = f;
+      break;
+    }
+  }
+  if (entry == null) {
+    snack(context, 'Esse .zip não é um backup do Coleção na Pista.');
+    return;
+  }
+  Map<String, dynamic> data;
+  try {
+    data = jsonDecode(utf8.decode(entry.content as List<int>)) as Map<String, dynamic>;
+  } catch (_) {
+    snack(context, 'Não consegui ler os dados dentro desse backup.');
+    return;
+  }
+  if (data['app'] != 'colecao-na-pista') {
+    snack(context, 'Esse arquivo não é um backup do Coleção na Pista.');
+    return;
+  }
+  final cars = ((data['cars'] as List?) ?? []).map((e) => Car.fromJson(e as Map<String, dynamic>)).toList();
+  final photos = archive.files.where((f) => f.isFile && f.name.startsWith('fotos/')).length;
+  final date = (data['date'] ?? '').toString().split('T').first;
+  if (!context.mounted) return;
+  final p = Pal.of(context);
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (_) => AlertDialog(
+      title: const Text('Restaurar backup?'),
+      content: Text(
+        'Esse backup tem ${cars.length} carrinhos e $photos fotos${date.isEmpty ? '' : ' (de $date)'}.
+
+Ele SUBSTITUI a coleção atual deste celular. Se você já tem carrinhos aqui que não estão no backup, eles serão apagados. Quer continuar?',
+        style: ts(p.sub, 14),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Restaurar')),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  try {
+    for (final f in archive.files) {
+      if (!f.isFile || !f.name.startsWith('fotos/')) continue;
+      final name = f.name.substring('fotos/'.length);
+      if (name.isEmpty || name.contains('/')) continue;
+      await File('${garage.docsPath}/$name').writeAsBytes(f.content as List<int>);
+    }
+    final totals = <String, int>{};
+    ((data['totals'] as Map?) ?? {}).forEach((k, v) => totals[k.toString()] = (v as num).toInt());
+    garage.cars
+      ..clear()
+      ..addAll(cars);
+    garage.totals
+      ..clear()
+      ..addAll(totals);
+    garage.changed();
+    final prefs = await SharedPreferences.getInstance();
+    final dark = data['dark'] is bool ? data['dark'] as bool : true;
+    await prefs.setBool('dark', dark);
+    themeCtl.dark = dark;
+    themeCtl.notifyListeners();
+    snack(context, 'Backup restaurado: ${cars.length} carrinhos e $photos fotos.');
+  } catch (_) {
+    snack(context, 'A restauração falhou no meio do caminho. Confira o arquivo e tente de novo.');
+  }
+}
+
 String tradeText(String brand) {
   final trade = garage.cars.where((c) => c.brand == brand && c.status != 'Quero' && c.trade).toList();
   final wants = garage.cars.where((c) => c.brand == brand && c.status == 'Quero').toList();
@@ -1340,6 +1478,8 @@ class HomeView extends StatelessWidget {
               tile(p, Icons.swap_horiz, 'Trocas', () => onTab(3)),
               tile(p, Icons.file_upload_outlined, 'Exportar', () => exportBackup(context)),
               tile(p, Icons.file_download_outlined, 'Importar', () => go(context, const ImportPage())),
+              tile(p, Icons.backup_outlined, 'Backup', () => exportFullBackup(context)),
+              tile(p, Icons.settings_backup_restore_outlined, 'Restaurar', () => importFullBackup(context)),
             ],
           ),
           if (recent.isNotEmpty) ...[
