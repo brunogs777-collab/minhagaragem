@@ -1884,14 +1884,15 @@ class _CarFormPageState extends State<CarFormPage> {
       return;
     }
     final p = Pal.of(context);
+    final imgPath = tmp; // final: dentro do diálogo o caminho continua sendo String
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Confira antes de salvar'),
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (tmp != null) ...[
-              ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(File(tmp), height: 180, fit: BoxFit.cover)),
+            if (imgPath != null) ...[
+              ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(File(imgPath), height: 180, fit: BoxFit.cover)),
               const SizedBox(height: 12),
             ],
             Text(r.name, style: ts(p.text, 16, FontWeight.w800)),
