@@ -1026,8 +1026,19 @@ class _ShellState extends State<Shell> {
       TradeView(brand: brand),
     ];
     return Scaffold(
-      body: SafeArea(
-        child: Column(children: [
+      // Degradê sutil no topo: um brilho vermelho bem leve que some no fundo,
+      // para dar profundidade sem tirar o ar premium e minimalista.
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color.lerp(p.bg, p.accent, .14) ?? p.bg, p.bg],
+            stops: const [0, .38],
+          ),
+        ),
+        child: SafeArea(
+          child: Column(children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 8, 8),
             child: Row(children: [
@@ -1071,7 +1082,8 @@ class _ShellState extends State<Shell> {
               child: KeyedSubtree(key: ValueKey(tab), child: pages[tab]),
             ),
           ),
-        ]),
+          ]),
+        ),
       ),
       floatingActionButton: tab == 3
           ? null
