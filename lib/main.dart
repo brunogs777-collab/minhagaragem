@@ -122,6 +122,28 @@ class Car {
   }
 }
 
+// Preço digitado pelo usuário ("9,90", "R$ 12,50", "1.234,56") -> valor em reais.
+// Sem preço, devolve 0. Usado pelo "Quanto vale minha coleção?".
+double parsePriceValue(String s) {
+  var t = s.trim().replaceAll(RegExp(r'[R$\s]'), '');
+  if (t.isEmpty) return 0;
+  if (t.contains(',') && t.contains('.')) t = t.replaceAll('.', '');
+  t = t.replaceAll(',', '.');
+  return double.tryParse(t) ?? 0;
+}
+
+// 1234.56 -> "R$ 1.234,56". Sem pacote novo, só formatação manual.
+String fmtBRL(double v) {
+  final parts = v.toStringAsFixed(2).split('.');
+  final intPart = parts[0];
+  final buf = StringBuffer();
+  for (var i = 0; i < intPart.length; i++) {
+    if (i > 0 && (intPart.length - i) % 3 == 0) buf.write('.');
+    buf.write(intPart[i]);
+  }
+  return 'R\$ ${buf.toString()},${parts[1]}';
+}
+
 String csvCell(String v) => '"${v.replaceAll('"', '""')}"';
 
 // Lê CSV/planilha colada: detecta o separador (tab, ; ou ,) e aceita aspas.
@@ -239,6 +261,11 @@ class Garage extends ChangeNotifier {
   // Resumos para a tela inicial.
   Iterable<Car> owned([String? brand]) => cars.where((c) => c.status != 'Quero' && (brand == null || c.brand == brand));
   int units([String? brand]) => owned(brand).fold(0, (s, c) => s + c.qty);
+
+  // Valor da coleção: soma preço x quantidade de cada carrinho que tem preço.
+  // Carrinho sem preço entra como R$ 0 e não atrapalha o total.
+  double totalValue([String? brand]) => owned(brand).fold(0.0, (s, c) => s + parsePriceValue(c.price) * c.qty);
+  int withPrice([String? brand]) => owned(brand).where((c) => parsePriceValue(c.price) > 0).length;
 
   String exportCsv() {
     const head = [
@@ -1188,6 +1215,13 @@ class HomeView extends StatelessWidget {
         final ths = owned.where((c) => c.status == 'Treasure Hunt').length;
         final reps = owned.where((c) => c.qty > 1).length;
         final recent = owned.reversed.take(8).toList();
+        final totalValue = garage.totalValue();
+        final hwValue = garage.totalValue(brands[0]);
+        final mbValue = garage.totalValue(brands[1]);
+        final priced = garage.withPrice();
+        final topValuable = owned.toList()
+          ..sort((a, b) => (parsePriceValue(b.price) * b.qty).compareTo(parsePriceValue(a.price) * a.qty));
+        final top5 = topValuable.where((c) => parsePriceValue(c.price) > 0).take(5).toList();
         return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 110), children: [
           Container(
             clipBehavior: Clip.antiAlias,
@@ -1216,6 +1250,83 @@ class HomeView extends StatelessWidget {
                   ]),
                 ]),
               ),
+            ]),
+          ),
+          const SizedBox(height: 14),
+          AppCard(
+            onTap: () async {
+              if (totalValue <= 0) {
+                onTab(1);
+                return;
+              }
+              await showDialog<void>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  backgroundColor: p.card,
+                  title: Text('Quanto vale minha coleção?', style: ts(p.text, 18, FontWeight.w800)),
+                  content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Total: ${fmtBRL(totalValue)}', style: ts(p.text, 16, FontWeight.w900)),
+                    const SizedBox(height: 6),
+                    Text('${brands[0]}: ${fmtBRL(hwValue)}', style: ts(p.text, 14, FontWeight.w700)),
+                    Text('${brands[1]}: ${fmtBRL(mbValue)}', style: ts(p.text, 14, FontWeight.w700)),
+                    const SizedBox(height: 12),
+                    Text('Os mais valiosos', style: ts(p.sub, 12.5, FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    for (final c in top5)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Row(children: [
+                          Expanded(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(p.text, 14, FontWeight.w700))),
+                          Text(fmtBRL(parsePriceValue(c.price) * c.qty), style: ts(p.accent, 14, FontWeight.w800)),
+                        ]),
+                      ),
+                    const SizedBox(height: 8),
+                    Text('O valor é uma estimativa, com o preço que você digitou em cada carrinho.', style: ts(p.sub, 12)),
+                  ]),
+                  actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text('Fechar', style: TextStyle(color: p.accent, fontWeight: FontWeight.w800)))],
+                ),
+              );
+            },
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(color: Color.lerp(p.card, p.accent, .16), shape: BoxShape.circle),
+                  child: Icon(Icons.attach_money, size: 22, color: p.accent),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('QUANTO VALE MINHA COLEÇÃO?', style: TextStyle(color: p.sub, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.6)),
+                    const SizedBox(height: 2),
+                    Text(totalValue > 0 ? fmtBRL(totalValue) : 'Preencha os preços', style: ts(p.text, 26, FontWeight.w900)),
+                  ]),
+                ),
+                Icon(Icons.chevron_right, size: 20, color: p.sub),
+              ]),
+              if (totalValue > 0) ...[
+                const SizedBox(height: 12),
+                Row(children: [
+                  Expanded(child: Text(brands[0], style: ts(p.text, 12, FontWeight.w700))),
+                  Text(fmtBRL(hwValue), style: ts(p.text, 12, FontWeight.w800)),
+                ]),
+                const SizedBox(height: 6),
+                Bar(totalValue == 0 ? 0.0 : hwValue / totalValue, height: 6),
+                const SizedBox(height: 10),
+                Row(children: [
+                  Expanded(child: Text(brands[1], style: ts(p.text, 12, FontWeight.w700))),
+                  Text(fmtBRL(mbValue), style: ts(p.text, 12, FontWeight.w800)),
+                ]),
+                const SizedBox(height: 6),
+                Bar(totalValue == 0 ? 0.0 : mbValue / totalValue, height: 6),
+              ],
+              const SizedBox(height: 10),
+              Text(
+                  totalValue > 0
+                      ? '$priced de ${owned.length} modelos com preço. Toque para ver os mais valiosos.'
+                      : 'Toque e veja sua coleção para preencher o preço de cada carrinho.',
+                  style: ts(p.sub, 12)),
             ]),
           ),
           const SizedBox(height: 14),
