@@ -386,6 +386,13 @@ class ThemeCtl extends ChangeNotifier {
     _p?.setBool('dark', dark);
     notifyListeners();
   }
+
+  // Define o tema sem inverter (usado ao restaurar um backup).
+  void setDark(bool v) {
+    dark = v;
+    _p?.setBool('dark', v);
+    notifyListeners();
+  }
 }
 
 final themeCtl = ThemeCtl();
@@ -944,9 +951,7 @@ Future<void> importFullBackup(BuildContext context) async {
     builder: (_) => AlertDialog(
       title: const Text('Restaurar backup?'),
       content: Text(
-        'Esse backup tem ${cars.length} carrinhos e $photos fotos${date.isEmpty ? '' : ' (de $date)'}.
-
-Ele SUBSTITUI a coleção atual deste celular. Se você já tem carrinhos aqui que não estão no backup, eles serão apagados. Quer continuar?',
+        "Esse backup tem ${cars.length} carrinhos e $photos fotos${date.isEmpty ? '' : ' (de $date)'}.\n\nEle SUBSTITUI a coleção atual deste celular. Se você já tem carrinhos aqui que não estão no backup, eles serão apagados. Quer continuar?",
         style: ts(p.sub, 14),
       ),
       actions: [
@@ -972,11 +977,8 @@ Ele SUBSTITUI a coleção atual deste celular. Se você já tem carrinhos aqui q
       ..clear()
       ..addAll(totals);
     garage.changed();
-    final prefs = await SharedPreferences.getInstance();
     final dark = data['dark'] is bool ? data['dark'] as bool : true;
-    await prefs.setBool('dark', dark);
-    themeCtl.dark = dark;
-    themeCtl.notifyListeners();
+    themeCtl.setDark(dark);
     snack(context, 'Backup restaurado: ${cars.length} carrinhos e $photos fotos.');
   } catch (_) {
     snack(context, 'A restauração falhou no meio do caminho. Confira o arquivo e tente de novo.');
