@@ -1,13 +1,13 @@
 // Coleção na Pista – versão 2 (redesign) – Flutter, Android + iOS
-// Pacotes: flutter pub add shared_preferences image_picker path_provider mobile_scanner google_mobile_ads url_launcher share_plus
-// Ajustes de Android (minSdk, AdMob, internet, nome do app e assinatura fixa) são feitos pelo workflow build-apk.yml.
+// Pacotes: flutter pub add shared_preferences image_picker path_provider mobile_scanner url_launcher share_plus
+// (sem google_mobile_ads: app pago, sem propaganda)
+// Ajustes de Android (minSdk, internet, nome do app e assinatura fixa) são feitos pelo workflow build-apk.yml.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:path_provider/path_provider.dart';
@@ -88,20 +88,21 @@ class Car {
     this.fav = false,
     this.trade = false,
     this.price = '',
+    this.target = '',
     this.store = '',
     this.cond = '',
     this.place = '',
     this.notes = '',
   });
 
-  String id, name, code, toy, color, brand, status, photo, series, scale, price, store, cond, place, notes;
+  String id, name, code, toy, color, brand, status, photo, series, scale, price, target, store, cond, place, notes;
   int qty;
   bool fav, trade;
 
   Map<String, dynamic> toJson() => {
         'id': id, 'name': name, 'code': code, 'toy': toy, 'color': color, 'brand': brand,
         'status': status, 'photo': photo, 'series': series, 'scale': scale, 'qty': qty,
-        'fav': fav, 'trade': trade, 'price': price, 'store': store, 'cond': cond,
+        'fav': fav, 'trade': trade, 'price': price, 'target': target, 'store': store, 'cond': cond,
         'place': place, 'notes': notes,
       };
 
@@ -117,7 +118,7 @@ class Car {
       id: s('id'), name: s('name'), code: s('code'), toy: s('toy'), color: s('color', 'Vermelho'),
       brand: s('brand', 'Hot Wheels'), status: status, photo: s('photo'), series: s('series'),
       scale: s('scale', '1:64'), qty: qty < 1 ? 1 : qty, fav: j['fav'] == true, trade: j['trade'] == true,
-      price: s('price'), store: s('store'), cond: s('cond'), place: s('place'), notes: s('notes'),
+      price: s('price'), target: s('target'), store: s('store'), cond: s('cond'), place: s('place'), notes: s('notes'),
     );
   }
 }
@@ -270,13 +271,13 @@ class Garage extends ChangeNotifier {
   String exportCsv() {
     const head = [
       'marca', 'nome', 'cor', 'codigo_barras', 'numero_toy', 'serie', 'escala', 'marcador',
-      'quantidade', 'favorito', 'troca', 'preco', 'onde_comprou', 'estado', 'guardado_em', 'notas'
+      'quantidade', 'favorito', 'troca', 'preco', 'preco_alvo', 'onde_comprou', 'estado', 'guardado_em', 'notas'
     ];
     final rows = <String>[head.join(';')];
     for (final c in cars) {
       rows.add([
         c.brand, c.name, c.color, c.code, c.toy, c.series, c.scale, c.status, '${c.qty}',
-        c.fav ? 'sim' : '', c.trade ? 'sim' : '', c.price, c.store, c.cond, c.place, c.notes,
+        c.fav ? 'sim' : '', c.trade ? 'sim' : '', c.price, c.target, c.store, c.cond, c.place, c.notes,
       ].map(csvCell).join(';'));
     }
     return '\uFEFF${rows.join('\r\n')}';
@@ -308,6 +309,7 @@ class Garage extends ChangeNotifier {
     final iFav = ix(['favorito', 'fav']);
     final iTrade = ix(['troca']);
     final iPrice = ix(['preco', 'preço', 'price']);
+    final iTarget = ix(['preco_alvo', 'preco-alvo', 'target']);
     final iStore = ix(['onde_comprou', 'loja']);
     final iCond = ix(['estado', 'condicao', 'condição']);
     final iPlace = ix(['guardado_em', 'local']);
@@ -352,6 +354,7 @@ class Garage extends ChangeNotifier {
         fav: yes(g(r, iFav)),
         trade: yes(g(r, iTrade)),
         price: g(r, iPrice),
+        target: g(r, iTarget),
         store: g(r, iStore),
         cond: g(r, iCond),
         place: g(r, iPlace),
@@ -389,8 +392,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await garage.load();
   await themeCtl.load();
-  MobileAds.instance.updateRequestConfiguration(RequestConfiguration(maxAdContentRating: MaxAdContentRating.g));
-  MobileAds.instance.initialize();
+  // Sem propaganda: o app é pago na Play Store, então o AdMob foi removido.
   runApp(const GarageApp());
 }
 
@@ -815,62 +817,7 @@ class CarImage extends StatelessWidget {
   }
 }
 
-// Banner do AdMob. Os IDs abaixo são de TESTE do Google: troque pelos seus antes de publicar.
-const bannerAndroid = 'ca-app-pub-3940256099942544/6300978111';
-const bannerIos = 'ca-app-pub-3940256099942544/2934735716';
-
-class AdSlot extends StatefulWidget {
-  const AdSlot({super.key});
-
-  @override
-  State<AdSlot> createState() => _AdSlotState();
-}
-
-class _AdSlotState extends State<AdSlot> {
-  BannerAd? ad;
-  bool loaded = false;
-  bool failed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    ad = BannerAd(
-      adUnitId: Platform.isAndroid ? bannerAndroid : bannerIos,
-      size: AdSize.banner,
-      request: const AdRequest(),
-      listener: BannerAdListener(
-        onAdLoaded: (_) {
-          if (mounted) setState(() => loaded = true);
-        },
-        onAdFailedToLoad: (bad, error) {
-          bad.dispose();
-          ad = null;
-          if (mounted) setState(() => failed = true);
-        },
-      ),
-    )..load();
-  }
-
-  @override
-  void dispose() {
-    ad?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = Pal.of(context);
-    final a = ad;
-    if (failed || a == null) return const SizedBox.shrink(); // sem anúncio, sem espaço vazio
-    if (!loaded) return Container(height: 58, color: p.bg); // reserva o espaço enquanto carrega
-    return Container(
-      color: p.bg,
-      alignment: Alignment.center,
-      height: a.size.height.toDouble() + 8,
-      child: SizedBox(width: a.size.width.toDouble(), height: a.size.height.toDouble(), child: AdWidget(ad: a)),
-    );
-  }
-}
+// Sem propaganda: app pago na Play Store, sem AdMob.
 
 // ---------- Afiliados (botão Comprar) ----------
 // Troque SEU_CODIGO pelo seu código de afiliado ao entrar num programa (o formato abaixo é o da Amazon).
@@ -1131,9 +1078,7 @@ class _ShellState extends State<Shell> {
               icon: const Icon(Icons.add),
               label: const Text('Novo', style: TextStyle(fontWeight: FontWeight.w800)),
             ),
-      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
-        const AdSlot(),
-        NavigationBar(
+      bottomNavigationBar: NavigationBar(
           selectedIndex: tab,
           onDestinationSelected: (i) => setState(() => tab = i),
           destinations: const [
@@ -1142,8 +1087,7 @@ class _ShellState extends State<Shell> {
             NavigationDestination(icon: Icon(Icons.favorite_border), selectedIcon: Icon(Icons.favorite), label: 'Desejos'),
             NavigationDestination(icon: Icon(Icons.swap_horiz), label: 'Trocas'),
           ],
-        ),
-      ]),
+      ),
     );
   }
 }
@@ -1590,6 +1534,11 @@ class WishCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Pal.of(context);
+    // Alerta de preço: compara o último preço anotado com o preço alvo.
+    // Sem servidor, o alerta é local: atualize o preço ao conferir a loja.
+    final lastPrice = parsePriceValue(car.price);
+    final targetPrice = parsePriceValue(car.target);
+    final goodPrice = targetPrice > 0 && lastPrice > 0 && lastPrice <= targetPrice;
     return AppCard(
       padding: const EdgeInsets.all(12),
       onTap: () => go(context, CarFormPage(car: car)),
@@ -1606,6 +1555,13 @@ class WishCard extends StatelessWidget {
               const SizedBox(height: 2),
               Text(car.series.isEmpty ? car.brand : '${car.brand} · ${car.series}', maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(p.sub, 12.5)),
               Text(car.color, style: ts(p.sub, 12.5)),
+              if (targetPrice > 0) ...[
+                const SizedBox(height: 6),
+                if (goodPrice)
+                  Tag('PREÇO BOM! ${fmtBRL(lastPrice)} ≤ ${fmtBRL(targetPrice)}', color: const Color(0xFF1E8E3E), icon: Icons.notifications_active_outlined)
+                else
+                  Tag('Alerta: até ${fmtBRL(targetPrice)}${lastPrice > 0 ? ' · hoje ${fmtBRL(lastPrice)}' : ''}', color: const Color(0xFF8A6D00), icon: Icons.notifications_outlined),
+              ],
             ]),
           ),
         ]),
@@ -1642,10 +1598,15 @@ class WishlistView extends StatelessWidget {
           return const EmptyState(
               icon: Icons.favorite_border, title: 'Sua lista está vazia', text: 'Toque em Novo para adicionar os carrinhos que você procura.');
         }
+        final good = list.where((c) => parsePriceValue(c.target) > 0 && parsePriceValue(c.price) > 0 && parsePriceValue(c.price) <= parsePriceValue(c.target)).length;
         return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 110), children: [
           Padding(
             padding: const EdgeInsets.only(bottom: 12, left: 2),
-            child: Text('${list.length} procurados · links de lojas parceiras podem gerar comissão para o app.', style: ts(p.sub, 12)),
+            child: Text(
+                good > 0
+                    ? '${list.length} procurados · $good com preço bom agora! Toque em Editar e coloque "quero pagar até" para ativar o alerta. Links de lojas parceiras podem gerar comissão para o app.'
+                    : '${list.length} procurados · Toque em Editar e coloque "quero pagar até" para ativar o alerta de preço. Links de lojas parceiras podem gerar comissão para o app.',
+                style: ts(p.sub, 12)),
           ),
           for (final c in list) Padding(padding: const EdgeInsets.only(bottom: 12), child: WishCard(car: c)),
         ]);
@@ -1842,6 +1803,7 @@ class _CarFormPageState extends State<CarFormPage> {
   late final series = TextEditingController(text: car?.series ?? '');
   late final scale = TextEditingController(text: car?.scale ?? '1:64');
   late final price = TextEditingController(text: car?.price ?? '');
+  late final target = TextEditingController(text: car?.target ?? '');
   late final store = TextEditingController(text: car?.store ?? '');
   late final place = TextEditingController(text: car?.place ?? '');
   late final notes = TextEditingController(text: car?.notes ?? '');
@@ -1858,7 +1820,7 @@ class _CarFormPageState extends State<CarFormPage> {
 
   @override
   void dispose() {
-    for (final c in [name, code, toy, series, scale, price, store, place, notes]) {
+    for (final c in [name, code, toy, series, scale, price, target, store, place, notes]) {
       c.dispose();
     }
     super.dispose();
@@ -1949,6 +1911,7 @@ class _CarFormPageState extends State<CarFormPage> {
     c.series = series.text.trim();
     c.scale = scale.text.trim();
     c.price = price.text.trim();
+    c.target = target.text.trim();
     c.store = store.text.trim();
     c.place = place.text.trim();
     c.notes = notes.text.trim();
@@ -2126,6 +2089,14 @@ class _CarFormPageState extends State<CarFormPage> {
           input(p, scale, 'Ex.: 1:64'),
           fieldLabel(p, 'Preço pago'),
           input(p, price, 'Ex.: 9,90', type: const TextInputType.numberWithOptions(decimal: true)),
+          if (status == 'Quero') ...[
+            fieldLabel(p, 'Alerta de preço — quero pagar até'),
+            input(p, target, 'Ex.: 14,90', type: const TextInputType.numberWithOptions(decimal: true)),
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 4),
+              child: Text('Quando o preço que você anotar aqui em cima ficar igual ou abaixo desse valor, o app mostra "Preço bom!" na lista de desejos.', style: ts(p.sub, 12)),
+            ),
+          ],
           fieldLabel(p, 'Onde comprou'),
           input(p, store, 'Loja, feira, troca...'),
           fieldLabel(p, 'Onde guarda'),
@@ -2404,7 +2375,7 @@ class _ImportPageState extends State<ImportPage> {
             const SizedBox(height: 8),
             Text(
               'Copie as linhas da sua planilha (Excel, Google Planilhas ou o arquivo exportado pelo app), incluindo a linha de títulos, e cole abaixo. '
-              'Só a coluna "nome" é obrigatória. Colunas aceitas: marca, nome, cor, codigo_barras, numero_toy, serie, escala, marcador, quantidade, favorito, troca, preco, onde_comprou, estado, guardado_em, notas.',
+              'Só a coluna "nome" é obrigatória. Colunas aceitas: marca, nome, cor, codigo_barras, numero_toy, serie, escala, marcador, quantidade, favorito, troca, preco, preco_alvo, onde_comprou, estado, guardado_em, notas.',
               style: ts(p.sub, 13),
             ),
           ]),
