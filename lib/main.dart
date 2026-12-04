@@ -1,5 +1,5 @@
 // Coleção na Pista – versão 2 (redesign) – Flutter, Android + iOS
-// Pacotes: flutter pub add shared_preferences image_picker path_provider mobile_scanner url_launcher share_plus archive file_picker
+// Pacotes: flutter pub add shared_preferences image_picker path_provider mobile_scanner url_launcher share_plus archive file_picker google_mlkit_object_detection image_cropper
 // (sem google_mobile_ads: app pago, sem propaganda)
 // Ajustes de Android (minSdk, internet, nome do app e assinatura fixa) são feitos pelo workflow build-apk.yml.
 import 'dart:convert';
@@ -13,6 +13,8 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:google_mlkit_object_detection/google_mlkit_object_detection.dart';
+import 'package:image_cropper/image_cropper.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -1182,6 +1184,71 @@ Future<String> savePhotoRotated(String path, int turns) async {
   await File('${garage.docsPath}/$name').writeAsBytes(data);
   return name;
 }
+
+// Recorta a foto para o retângulo dado e salva numa cópia temporária.
+Future<String?> cropImageRect(String path, Rect box) async {
+  try {
+    final data = Uint8List.fromList(await File(path).readAsBytes());
+    final codec = await ui.instantiateImageCodec(data);
+    final img = (await codec.getNextFrame()).image;
+    final rec = ui.PictureRecorder();
+    final canvas = Canvas(rec);
+    canvas.drawImageRect(img, box, Rect.fromLTWH(0, 0, box.width, box.height), Paint());
+    final out = await rec.endRecording().toImage(box.width.toInt(), box.height.toInt());
+    final bd = await out.toByteData(format: ui.ImageByteFormat.png);
+    if (bd == null) return null;
+    final dir = await getTemporaryDirectory();
+    final f = File('${dir.path}/recorte_${DateTime.now().microsecondsSinceEpoch}.png');
+    await f.writeAsBytes(bd.buffer.asUint8List());
+    return f.path;
+  } catch (_) {
+    return null;
+  }
+}
+
+// Recorte automático: detecta o objeto principal da foto (a cartelinha ou o
+// carrinho solto) e recorta só ele, com uma folga. Se não achar nada confiável
+// ou se o modelo ainda não baixou no celular, devolve null e a foto fica como
+// está — aí vale o recorte manual.
+Future<String?> autoCropPhoto(String path) async {
+  ObjectDetector? detector;
+  try {
+    detector = ObjectDetector(
+      options: ObjectDetectorOptions(
+        mode: DetectionMode.single,
+        classifyObjects: false,
+        multipleObjects: false,
+      ),
+    );
+    final objects = await detector.processImage(InputImage.fromFilePath(path));
+    if (objects.isEmpty) return null;
+    var box = objects.first.boundingBox;
+    for (final o in objects) {
+      if (o.boundingBox.width * o.boundingBox.height > box.width * box.height) box = o.boundingBox;
+    }
+    final data = await File(path).readAsBytes();
+    final codec = await ui.instantiateImageCodec(data);
+    final img = (await codec.getNextFrame()).image;
+    final iw = img.width.toDouble();
+    final ih = img.height.toDouble();
+    final area = box.width * box.height / (iw * ih);
+    if (area < 0.05 || area > 0.98) return null;
+    final padX = box.width * 0.04;
+    final padY = box.height * 0.04;
+    final cut = Rect.fromLTRB(
+      (box.left - padX).clamp(0.0, iw).toDouble(),
+      (box.top - padY).clamp(0.0, ih).toDouble(),
+      (box.right + padX).clamp(0.0, iw).toDouble(),
+      (box.bottom + padY).clamp(0.0, ih).toDouble(),
+    );
+    if (cut.width < 40 || cut.height < 40) return null;
+    return await cropImageRect(path, cut);
+  } catch (_) {
+    return null;
+  } finally {
+    await detector?.close();
+  }
+}
 // ---------- Estrutura principal ----------
 class Shell extends StatefulWidget {
   const Shell({super.key});
@@ -2014,6 +2081,7 @@ class _CarFormPageState extends State<CarFormPage> {
   XFile? picked;
   int turns = 0; // giros de 90° aplicados à foto
   bool searching = false;
+  bool cropping = false; // recorte automático em andamento
 
   @override
   void dispose() {
@@ -2134,9 +2202,55 @@ class _CarFormPageState extends State<CarFormPage> {
   Future<void> pick(ImageSource source) async {
     try {
       final f = await ImagePicker().pickImage(source: source, maxWidth: 1280, imageQuality: 85);
-      if (f != null && mounted) setState(() => picked = f);
+      if (f == null || !mounted) return;
+      setState(() {
+        picked = f;
+        turns = 0;
+        cropping = true;
+      });
+      final cut = await autoCropPhoto(f.path);
+      if (!mounted) return;
+      setState(() {
+        cropping = false;
+        if (cut != null) picked = XFile(cut);
+      });
+      if (cut == null && mounted) snack(context, 'Não consegui recortar sozinho — toque em "Ajustar recorte" para cortar à mão.');
     } catch (_) {
-      if (mounted) snack(context, 'Não foi possível abrir a câmera ou a galeria');
+      if (mounted) {
+        setState(() => cropping = false);
+        snack(context, 'Não foi possível abrir a câmera ou a galeria');
+      }
+    }
+  }
+
+  // Recorte manual: abre o editor para ajustar o recorte à mão (o acabamento
+  // depois do recorte automático). Funciona na foto nova e na foto já salva.
+  Future<void> manualCrop() async {
+    final path = picked?.path ?? (car == null ? null : garage.photoOf(car!)?.path);
+    if (path == null) return;
+    try {
+      final cropped = await ImageCropper().cropImage(
+        sourcePath: path,
+        uiSettings: [
+          AndroidUiSettings(
+            toolbarTitle: 'Ajustar recorte',
+            toolbarColor: Pal.of(context).card,
+            toolbarWidgetColor: Pal.of(context).text,
+            backgroundColor: Pal.of(context).bg,
+            activeControlsWidgetColor: Pal.of(context).accent,
+            initAspectRatio: CropAspectRatioPreset.original,
+            lockAspectRatio: false,
+          ),
+        ],
+      );
+      if (cropped != null && mounted) {
+        setState(() {
+          picked = XFile(cropped.path);
+          turns = 0;
+        });
+      }
+    } catch (_) {
+      if (mounted) snack(context, 'Não foi possível abrir o recorte');
     }
   }
 
@@ -2293,13 +2407,27 @@ class _CarFormPageState extends State<CarFormPage> {
             ),
             Padding(
               padding: const EdgeInsets.all(12),
-              child: Row(children: [
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
                 Expanded(child: smallBtn(p, 'Tirar foto', () => pick(ImageSource.camera), icon: Icons.photo_camera, filled: true)),
                 const SizedBox(width: 10),
                 Expanded(child: smallBtn(p, 'Galeria', () => pick(ImageSource.gallery), icon: Icons.photo_library_outlined)),
                 if (picked != null || existing != null) ...[
                   const SizedBox(width: 10),
                   Expanded(child: smallBtn(p, 'Girar', () => setState(() => turns = (turns + 1) % 4), icon: Icons.rotate_right)),
+                ],
+                ]),
+                if (cropping) ...[
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                    const SizedBox(width: 8),
+                    Text('Recortando automaticamente...', style: ts(p.sub, 13)),
+                  ]),
+                ],
+                if (!cropping && (picked != null || existing != null)) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(width: double.infinity, child: ghost(p, 'Ajustar recorte', () => manualCrop(), icon: Icons.crop_outlined)),
                 ],
               ]),
             ),
