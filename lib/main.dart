@@ -988,7 +988,8 @@ Future<Found?> lookupToy(String raw) async {
   if (rawSearch == null) return null;
   try {
     final j = jsonDecode(utf8.decode(rawSearch));
-    final results = j is Map ? j['query']?['search'] : null;
+    final query = j is Map ? j['query'] : null;
+    final results = query is Map ? query['search'] : null;
     if (results is! List) return null;
     String? title;
     for (final r in results) {
@@ -1006,7 +1007,8 @@ Future<Found?> lookupToy(String raw) async {
     String? img;
     if (rawImg != null) {
       final ij = jsonDecode(utf8.decode(rawImg));
-      final pages = ij is Map ? ij['query']?['pages'] : null;
+      final iquery = ij is Map ? ij['query'] : null;
+      final pages = iquery is Map ? iquery['pages'] : null;
       if (pages is Map) {
         for (final p in pages.values) {
           if (p is Map && p['thumbnail'] is Map) img = (p['thumbnail']['source'] ?? '').toString();
@@ -2184,7 +2186,7 @@ class _CarFormPageState extends State<CarFormPage> {
           fieldLabel(p, 'Número do toy (impresso na base do carrinho)'),
           input(p, toy, 'Útil para carrinho solto, sem cartela'),
           const SizedBox(height: 10),
-          ghost(p, searching ? 'Buscando pelo toy...' : 'Buscar pelo número do toy', searching ? null : lookupByToy, icon: Icons.search_outlined),
+          ghost(p, searching ? 'Buscando pelo toy...' : 'Buscar pelo número do toy', searching ? null : () => lookupByToy(), icon: Icons.search_outlined),
         ]),
         section(p, 'Status e quantidade', Icons.flag_outlined, [
           fieldLabel(p, 'Marcador'),
