@@ -958,6 +958,10 @@ Future<Found?> lookupBarcode(String code) async {
     if (it is! Map) return null;
     final title = (it['title'] ?? '').toString().trim();
     if (title.isEmpty) return null;
+    // O código de barras é muitas vezes o do pacote, igual para vários modelos:
+    // títulos genéricos ("Assorted Models", "Basic Car") não identificam o carrinho.
+    final low = title.toLowerCase();
+    if (low.contains('assorted') || low.contains('assortment') || low.contains('basic car') || low.contains('sortido')) return null;
     final imgs = it['images'];
     final img = imgs is List && imgs.isNotEmpty ? imgs.first.toString() : null;
     return Found(
@@ -1840,6 +1844,9 @@ class _CarFormPageState extends State<CarFormPage> {
   }
 
   // Busca nome, marca, cor e foto do carrinho online pelo código de barras.
+  // Não preenche nada sozinho: mostra o que achou e pede confirmação, porque
+  // o código de barras é o mesmo para vários modelos (o que identifica o
+  // carrinho de verdade é o número do toy, na base e na cartelinha).
   Future<void> lookup({bool quiet = false}) async {
     final v = code.text.trim();
     if (!RegExp(r'^\d{8,}$').hasMatch(v)) {
@@ -1859,20 +1866,57 @@ class _CarFormPageState extends State<CarFormPage> {
       }
     }
     if (!mounted) return;
+    setState(() => searching = false);
+    if (r == null) {
+      snack(context, 'Não achei um modelo exato para esse código. O código de barras é o mesmo para vários modelos — preencha com o nome da cartelinha e o número do toy.');
+      return;
+    }
+    final p = Pal.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Confira antes de salvar'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (tmp != null) ...[
+              ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(File(tmp), height: 180, fit: BoxFit.cover)),
+              const SizedBox(height: 12),
+            ],
+            Text(r.name, style: ts(p.text, 16, FontWeight.w800)),
+            const SizedBox(height: 4),
+            if (r.brand != null) Text('Marca: ${r.brand}', style: ts(p.sub, 13)),
+            if (r.color != null) Text('Cor: ${r.color}', style: ts(p.sub, 13)),
+            const SizedBox(height: 12),
+            Text('O código de barras é o mesmo para vários modelos. Se não for o seu carrinho, toque em "Preencher à mão" e digite o nome da cartelinha e o número do toy — ou tire a sua própria foto.', style: ts(p.sub, 13)),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Preencher à mão')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Usar esses dados')),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (ok != true) {
+      if (tmp != null) {
+        try {
+          File(tmp).deleteSync();
+        } catch (_) {}
+      }
+      snack(context, 'Ok, preencha à mão — o número do toy identifica o modelo certo.');
+      return;
+    }
     setState(() {
-      searching = false;
-      if (r != null) {
-        if (name.text.trim().isEmpty) name.text = r.name;
-        if (car == null && r.brand != null) brand = r.brand!;
-        if (car == null && r.color != null) color = r.color!;
-        if (notes.text.trim().isEmpty) notes.text = 'Encontrado online: ${r.title}';
-        if (tmp != null) {
-          picked = XFile(tmp);
-          turns = 0;
-        }
+      if (name.text.trim().isEmpty) name.text = r.name;
+      if (car == null && r.brand != null) brand = r.brand!;
+      if (car == null && r.color != null) color = r.color!;
+      if (notes.text.trim().isEmpty) notes.text = 'Encontrado online: ${r.title}';
+      if (tmp != null) {
+        picked = XFile(tmp);
+        turns = 0;
       }
     });
-    snack(context, r == null ? 'Não achei esse código na busca online. Preencha à mão.' : 'Dados preenchidos automaticamente. Confira antes de salvar.');
+    snack(context, 'Dados confirmados. Confira o nome e a foto antes de salvar.');
   }
 
   Future<void> pick(ImageSource source) async {
