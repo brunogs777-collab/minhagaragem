@@ -1,5 +1,5 @@
 // Coleção na Pista – versão 2 (redesign) – Flutter, Android + iOS
-// Pacotes: flutter pub add shared_preferences image_picker path_provider mobile_scanner url_launcher share_plus archive file_picker google_mlkit_object_detection image_cropper
+// Pacotes: flutter pub add shared_preferences image_picker path_provider mobile_scanner url_launcher share_plus archive file_picker
 // (sem google_mobile_ads: app pago, sem propaganda)
 // Ajustes de Android (minSdk, internet, nome do app e assinatura fixa) são feitos pelo workflow build-apk.yml.
 import 'dart:convert';
@@ -13,8 +13,6 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:google_mlkit_object_detection/google_mlkit_object_detection.dart';
-import 'package:image_cropper/image_cropper.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -1206,49 +1204,6 @@ Future<String?> cropImageRect(String path, Rect box) async {
   }
 }
 
-// Recorte automático: detecta o objeto principal da foto (a cartelinha ou o
-// carrinho solto) e recorta só ele, com uma folga. Se não achar nada confiável
-// ou se o modelo ainda não baixou no celular, devolve null e a foto fica como
-// está — aí vale o recorte manual.
-Future<String?> autoCropPhoto(String path) async {
-  ObjectDetector? detector;
-  try {
-    detector = ObjectDetector(
-      options: ObjectDetectorOptions(
-        mode: DetectionMode.single,
-        classifyObjects: false,
-        multipleObjects: false,
-      ),
-    );
-    final objects = await detector.processImage(InputImage.fromFilePath(path));
-    if (objects.isEmpty) return null;
-    var box = objects.first.boundingBox;
-    for (final o in objects) {
-      if (o.boundingBox.width * o.boundingBox.height > box.width * box.height) box = o.boundingBox;
-    }
-    final data = await File(path).readAsBytes();
-    final codec = await ui.instantiateImageCodec(data);
-    final img = (await codec.getNextFrame()).image;
-    final iw = img.width.toDouble();
-    final ih = img.height.toDouble();
-    final area = box.width * box.height / (iw * ih);
-    if (area < 0.05 || area > 0.98) return null;
-    final padX = box.width * 0.04;
-    final padY = box.height * 0.04;
-    final cut = Rect.fromLTRB(
-      (box.left - padX).clamp(0.0, iw).toDouble(),
-      (box.top - padY).clamp(0.0, ih).toDouble(),
-      (box.right + padX).clamp(0.0, iw).toDouble(),
-      (box.bottom + padY).clamp(0.0, ih).toDouble(),
-    );
-    if (cut.width < 40 || cut.height < 40) return null;
-    return await cropImageRect(path, cut);
-  } catch (_) {
-    return null;
-  } finally {
-    await detector?.close();
-  }
-}
 // ---------- Estrutura principal ----------
 class Shell extends StatefulWidget {
   const Shell({super.key});
@@ -2049,6 +2004,207 @@ class SeriesPage extends StatelessWidget {
 }
 
 // ---------- Cadastro e edição ----------
+// Editor de recorte feito dentro do app (sem plugin nativo): mostra a foto e um
+// quadro que você arrasta para mover e puxa pelos cantos para redimensionar.
+// Ao confirmar, recorta a foto de verdade e devolve o caminho do arquivo.
+class CropPage extends StatefulWidget {
+  const CropPage({super.key, required this.path});
+  final String path;
+
+  @override
+  State<CropPage> createState() => _CropPageState();
+}
+
+class _CropPageState extends State<CropPage> {
+  ui.Image? img;
+  Rect? rect; // quadro, nas coordenadas da área de desenho
+  Size area = Size.zero;
+  int handle = -2; // -2 = nada, -1 = mover, 0..3 = cantos
+  Offset last = Offset.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final data = await File(widget.path).readAsBytes();
+      final codec = await ui.instantiateImageCodec(data);
+      final image = (await codec.getNextFrame()).image;
+      if (!mounted) return;
+      setState(() => img = image);
+    } catch (_) {
+      if (mounted) Navigator.pop(context);
+    }
+  }
+
+  // Retângulo da foto na tela, cabendo na área sem distorcer.
+  Rect get shown {
+    final im = img;
+    if (im == null || area.isEmpty) return Rect.zero;
+    final scale = (area.width / im.width).clamp(0.0, area.height / im.height);
+    final w = im.width * scale;
+    final h = im.height * scale;
+    return Rect.fromLTWH((area.width - w) / 2, (area.height - h) / 2, w, h);
+  }
+
+  // Quadro inicial: 3:4, centralizado, ocupando 90% da foto.
+  Rect _initialRect() {
+    final sh = shown;
+    if (sh == Rect.zero) return Rect.zero;
+    final w = sh.width * 0.9;
+    final h = w * 4 / 3;
+    if (h <= sh.height * 0.9) return Rect.fromCenter(center: sh.center, width: w, height: h);
+    final h2 = sh.height * 0.9;
+    return Rect.fromCenter(center: sh.center, width: h2 * 3 / 4, height: h2);
+  }
+
+  void _down(DragDownDetails d) {
+    final r = rect ?? _initialRect();
+    if (r == Rect.zero) return;
+    final pos = d.localPosition;
+    const hit = 32.0;
+    final corners = [r.topLeft, r.topRight, r.bottomLeft, r.bottomRight];
+    for (var i = 0; i < 4; i++) {
+      if ((corners[i] - pos).distance < hit) {
+        handle = i;
+        last = pos;
+        return;
+      }
+    }
+    handle = r.contains(pos) ? -1 : -2;
+    last = pos;
+  }
+
+  void _move(DragUpdateDetails d) {
+    if (handle == -2) return;
+    final delta = d.localPosition - last;
+    last = d.localPosition;
+    final sh = shown;
+    var r = rect ?? _initialRect();
+    if (r == Rect.zero || sh == Rect.zero) return;
+    if (handle == -1) {
+      var moved = r.shift(delta);
+      var dx = 0.0;
+      var dy = 0.0;
+      if (moved.left < sh.left) dx = sh.left - moved.left;
+      if (moved.right > sh.right) dx = sh.right - moved.right;
+      if (moved.top < sh.top) dy = sh.top - moved.top;
+      if (moved.bottom > sh.bottom) dy = sh.bottom - moved.bottom;
+      moved = moved.shift(Offset(dx, dy));
+      setState(() => rect = moved);
+      return;
+    }
+    var l = r.left;
+    var t = r.top;
+    var ri = r.right;
+    var b = r.bottom;
+    const minSide = 60.0;
+    if (handle == 0 || handle == 2) l = (l + delta.dx).clamp(sh.left, ri - minSide).toDouble();
+    if (handle == 1 || handle == 3) ri = (ri + delta.dx).clamp(l + minSide, sh.right).toDouble();
+    if (handle == 0 || handle == 1) t = (t + delta.dy).clamp(sh.top, b - minSide).toDouble();
+    if (handle == 2 || handle == 3) b = (b + delta.dy).clamp(t + minSide, sh.bottom).toDouble();
+    setState(() => rect = Rect.fromLTRB(l, t, ri, b));
+  }
+
+  Future<void> _confirm() async {
+    final im = img;
+    final r = rect ?? _initialRect();
+    final sh = shown;
+    if (im == null || r == Rect.zero || sh == Rect.zero) return;
+    final scale = sh.width / im.width;
+    final px = Rect.fromLTRB(
+      ((r.left - sh.left) / scale).clamp(0.0, im.width.toDouble()).toDouble(),
+      ((r.top - sh.top) / scale).clamp(0.0, im.height.toDouble()).toDouble(),
+      ((r.right - sh.left) / scale).clamp(0.0, im.width.toDouble()).toDouble(),
+      ((r.bottom - sh.top) / scale).clamp(0.0, im.height.toDouble()).toDouble(),
+    );
+    final cut = await cropImageRect(widget.path, px);
+    if (!mounted) return;
+    if (cut == null) {
+      snack(context, 'Não consegui recortar. Tente de novo.');
+      return;
+    }
+    Navigator.pop(context, cut);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    final r = rect ?? _initialRect();
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: p.bg,
+        foregroundColor: p.text,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        title: Text('Ajustar recorte', style: ts(p.text, 20, FontWeight.w800)),
+      ),
+      body: Column(children: [
+        Expanded(
+          child: LayoutBuilder(builder: (ctx, c) {
+            area = Size(c.maxWidth, c.maxHeight);
+            final sh = shown;
+            return GestureDetector(
+              onPanDown: _down,
+              onPanUpdate: _move,
+              onPanEnd: (_) => handle = -2,
+              onPanCancel: () => handle = -2,
+              child: Container(
+                color: p.bg,
+                child: img == null
+                    ? const Center(child: CircularProgressIndicator())
+                    : Stack(children: [
+                        Positioned(left: sh.left, top: sh.top, width: sh.width, height: sh.height, child: Image.file(File(widget.path), fit: BoxFit.fill)),
+                        Positioned.fill(child: CustomPaint(painter: _CropPainter(r))),
+                      ]),
+              ),
+            );
+          }),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          child: Row(children: [
+            Expanded(child: ghost(p, 'Cancelar', () => Navigator.pop(context), icon: Icons.close)),
+            const SizedBox(width: 10),
+            Expanded(child: primary(p, 'Usar este recorte', _confirm, icon: Icons.check)),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class _CropPainter extends CustomPainter {
+  _CropPainter(this.rect);
+  final Rect rect;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (rect == Rect.zero) return;
+    final dim = Paint()..color = Colors.black.withAlpha(140);
+    final path = Path()
+      ..addRect(Rect.fromLTWH(0, 0, size.width, size.height))
+      ..addRect(rect)
+      ..fillType = PathFillType.evenOdd;
+    canvas.drawPath(path, dim);
+    final border = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    canvas.drawRect(rect, border);
+    final dot = Paint()..color = Colors.white;
+    for (final c in [rect.topLeft, rect.topRight, rect.bottomLeft, rect.bottomRight]) {
+      canvas.drawCircle(c, 8, dot);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CropPainter old) => old.rect != rect;
+}
+
 class CarFormPage extends StatefulWidget {
   const CarFormPage({super.key, this.car, this.brand = 'Hot Wheels', this.status = 'Tenho', this.code = '', this.toy = '', this.autoLookup = false});
   final Car? car; // null = novo carrinho
@@ -2081,7 +2237,6 @@ class _CarFormPageState extends State<CarFormPage> {
   XFile? picked;
   int turns = 0; // giros de 90° aplicados à foto
   bool searching = false;
-  bool cropping = false; // recorte automático em andamento
 
   @override
   void dispose() {
@@ -2202,55 +2357,9 @@ class _CarFormPageState extends State<CarFormPage> {
   Future<void> pick(ImageSource source) async {
     try {
       final f = await ImagePicker().pickImage(source: source, maxWidth: 1280, imageQuality: 85);
-      if (f == null || !mounted) return;
-      setState(() {
-        picked = f;
-        turns = 0;
-        cropping = true;
-      });
-      final cut = await autoCropPhoto(f.path);
-      if (!mounted) return;
-      setState(() {
-        cropping = false;
-        if (cut != null) picked = XFile(cut);
-      });
-      if (cut == null && mounted) snack(context, 'Não consegui recortar sozinho — toque em "Ajustar recorte" para cortar à mão.');
+      if (f != null && mounted) setState(() => picked = f);
     } catch (_) {
-      if (mounted) {
-        setState(() => cropping = false);
-        snack(context, 'Não foi possível abrir a câmera ou a galeria');
-      }
-    }
-  }
-
-  // Recorte manual: abre o editor para ajustar o recorte à mão (o acabamento
-  // depois do recorte automático). Funciona na foto nova e na foto já salva.
-  Future<void> manualCrop() async {
-    final path = picked?.path ?? (car == null ? null : garage.photoOf(car!)?.path);
-    if (path == null) return;
-    try {
-      final cropped = await ImageCropper().cropImage(
-        sourcePath: path,
-        uiSettings: [
-          AndroidUiSettings(
-            toolbarTitle: 'Ajustar recorte',
-            toolbarColor: Pal.of(context).card,
-            toolbarWidgetColor: Pal.of(context).text,
-            backgroundColor: Pal.of(context).bg,
-            activeControlsWidgetColor: Pal.of(context).accent,
-            initAspectRatio: CropAspectRatioPreset.original,
-            lockAspectRatio: false,
-          ),
-        ],
-      );
-      if (cropped != null && mounted) {
-        setState(() {
-          picked = XFile(cropped.path);
-          turns = 0;
-        });
-      }
-    } catch (_) {
-      if (mounted) snack(context, 'Não foi possível abrir o recorte');
+      if (mounted) snack(context, 'Não foi possível abrir a câmera ou a galeria');
     }
   }
 
@@ -2259,6 +2368,21 @@ class _CarFormPageState extends State<CarFormPage> {
     if (v == null || !mounted) return;
     setState(() => code.text = v);
     if (car == null) lookup(quiet: true);
+  }
+
+  // Recorte manual: abre o editor feito dentro do app para ajustar o recorte
+  // à mão (o acabamento premium). Funciona na foto nova e na foto já salva.
+  // É um editor próprio, sem plugin nativo, então não trava ao voltar.
+  Future<void> manualCrop() async {
+    final path = picked?.path ?? (car == null ? null : garage.photoOf(car!)?.path);
+    if (path == null) return;
+    final cut = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => CropPage(path: path)));
+    if (cut != null && mounted) {
+      setState(() {
+        picked = XFile(cut);
+        turns = 0;
+      });
+    }
   }
 
   Future<void> save() async {
@@ -2417,15 +2541,7 @@ class _CarFormPageState extends State<CarFormPage> {
                   Expanded(child: smallBtn(p, 'Girar', () => setState(() => turns = (turns + 1) % 4), icon: Icons.rotate_right)),
                 ],
                 ]),
-                if (cropping) ...[
-                  const SizedBox(height: 10),
-                  Row(children: [
-                    const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                    const SizedBox(width: 8),
-                    Text('Recortando automaticamente...', style: ts(p.sub, 13)),
-                  ]),
-                ],
-                if (!cropping && (picked != null || existing != null)) ...[
+                if (picked != null || existing != null) ...[
                   const SizedBox(height: 10),
                   SizedBox(width: double.infinity, child: ghost(p, 'Ajustar recorte', () => manualCrop(), icon: Icons.crop_outlined)),
                 ],
