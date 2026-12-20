@@ -61,16 +61,36 @@ class Pal {
 const brands = ['Hot Wheels', 'Matchbox'];
 const statuses = ['Tenho', 'Quero', 'Treasure Hunt'];
 const conditions = ['Lacrado', 'Aberto', 'Solto'];
+// Cores dos carrinhos. Os 9 nomes originais (Vermelho, Azul, Amarelo, Verde,
+// Prata, Preto, Branco, Laranja, Roxo) foram mantidos exatamente como estavam,
+// para os carrinhos já salvos continuarem carregando igual. As demais são novas.
 const carColors = <String, Color>{
   'Vermelho': Color(0xFFE5384A),
-  'Azul': Color(0xFF3D7BEF),
-  'Amarelo': Color(0xFFF5B91A),
-  'Verde': Color(0xFF34B56A),
-  'Prata': Color(0xFFC9CCD6),
-  'Preto': Color(0xFF4A4A55),
-  'Branco': Color(0xFFF2F2F2),
+  'Vinho': Color(0xFF7B1E2B),
+  'Rosa': Color(0xFFF48FB1),
+  'Rosa-choque': Color(0xFFEC2C7A),
   'Laranja': Color(0xFFF26B21),
+  'Dourado': Color(0xFFC9A227),
+  'Amarelo': Color(0xFFF5B91A),
+  'Verde-claro': Color(0xFF8BD450),
+  'Verde': Color(0xFF34B56A),
+  'Verde-escuro': Color(0xFF1E6B45),
+  'Turquesa': Color(0xFF17BEBB),
+  'Azul-claro': Color(0xFF6EC1E4),
+  'Azul': Color(0xFF3D7BEF),
+  'Azul-marinho': Color(0xFF1D3557),
   'Roxo': Color(0xFF8B5CF6),
+  'Lilás': Color(0xFFC3A6E8),
+  'Marrom': Color(0xFF7A4A2B),
+  'Cobre': Color(0xFFB87333),
+  'Bege': Color(0xFFD9C29A),
+  'Creme': Color(0xFFF3E9D2),
+  'Branco': Color(0xFFF2F2F2),
+  'Prata': Color(0xFFC9CCD6),
+  'Cinza': Color(0xFF8A8F98),
+  'Grafite': Color(0xFF3A3F47),
+  'Preto': Color(0xFF23232B),
+  'Transparente': Color(0xFFDCE9F2),
 };
 
 // ---------- Dados ----------
@@ -1073,10 +1093,19 @@ String? guessBrand(String t) {
 
 String? guessColor(String t) {
   final s = t.toLowerCase();
+  // Nomes mais específicos primeiro (ex.: "azul-marinho" antes de "azul").
   const names = {
+    'azul-marinho': 'Azul-marinho', 'navy': 'Azul-marinho', 'azul-claro': 'Azul-claro', 'light blue': 'Azul-claro',
+    'verde-escuro': 'Verde-escuro', 'dark green': 'Verde-escuro', 'verde-claro': 'Verde-claro', 'lime': 'Verde-claro',
+    'rosa-choque': 'Rosa-choque', 'magenta': 'Rosa-choque', 'hot pink': 'Rosa-choque',
     'red': 'Vermelho', 'vermelho': 'Vermelho', 'blue': 'Azul', 'azul': 'Azul', 'yellow': 'Amarelo', 'amarelo': 'Amarelo',
     'green': 'Verde', 'verde': 'Verde', 'silver': 'Prata', 'prata': 'Prata', 'black': 'Preto', 'preto': 'Preto',
     'white': 'Branco', 'branco': 'Branco', 'orange': 'Laranja', 'laranja': 'Laranja', 'purple': 'Roxo', 'roxo': 'Roxo',
+    'pink': 'Rosa', 'rosa': 'Rosa', 'gold': 'Dourado', 'dourado': 'Dourado', 'brown': 'Marrom', 'marrom': 'Marrom',
+    'grey': 'Cinza', 'gray': 'Cinza', 'cinza': 'Cinza', 'grafite': 'Grafite', 'graphite': 'Grafite',
+    'beige': 'Bege', 'bege': 'Bege', 'cream': 'Creme', 'creme': 'Creme', 'turquoise': 'Turquesa', 'turquesa': 'Turquesa',
+    'teal': 'Turquesa', 'wine': 'Vinho', 'vinho': 'Vinho', 'burgundy': 'Vinho', 'lilac': 'Lilás', 'lilás': 'Lilás',
+    'copper': 'Cobre', 'cobre': 'Cobre', 'bronze': 'Cobre', 'clear': 'Transparente', 'transparente': 'Transparente',
   };
   for (final e in names.entries) {
     if (RegExp('\\b${e.key}\\b').hasMatch(s)) return e.value;
@@ -2444,24 +2473,30 @@ class _CarFormPageState extends State<CarFormPage> {
         ),
       );
 
-  Widget colorDots(Pal p) => Wrap(spacing: 14, runSpacing: 14, children: [
+  Widget colorDots(Pal p) => Wrap(spacing: 12, runSpacing: 12, children: [
         for (final e in carColors.entries)
           GestureDetector(
             onTap: () => setState(() => color = e.key),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: e.value,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: color == e.key ? p.accent : p.line, width: color == e.key ? 3 : 1),
+            child: SizedBox(
+              width: 62,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: e.value,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: color == e.key ? p.accent : p.line, width: color == e.key ? 3 : 1),
+                  ),
+                  child: color == e.key
+                      ? Icon(Icons.check, size: 22, color: e.value.computeLuminance() > .5 ? Colors.black : Colors.white)
+                      : null,
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(e.key, style: ts(color == e.key ? p.text : p.sub, 11.5, FontWeight.w700)),
-            ]),
+                const SizedBox(height: 4),
+                Text(e.key, textAlign: TextAlign.center, style: ts(color == e.key ? p.text : p.sub, 11, FontWeight.w700)),
+              ]),
+            ),
           ),
       ]);
 
@@ -2668,13 +2703,72 @@ class ScanPage extends StatefulWidget {
 }
 
 class _ScanPageState extends State<ScanPage> {
-  final controller = MobileScannerController(detectionSpeed: DetectionSpeed.noDuplicates);
+  // Só os formatos das cartelinhas (UPC/EAN): a câmera procura só esses
+  // códigos, em vez de todos os tipos, e identifica bem mais rápido.
+  final controller = MobileScannerController(
+    detectionSpeed: DetectionSpeed.noDuplicates,
+    formats: const [BarcodeFormat.upcA, BarcodeFormat.upcE, BarcodeFormat.ean13, BarcodeFormat.ean8],
+  );
   bool done = false;
 
   @override
   void dispose() {
     controller.dispose();
     super.dispose();
+  }
+
+  // Sem câmera ou sem permissão, dá para digitar o código à mão aqui mesmo.
+  Future<void> manualEntry() async {
+    final typed = TextEditingController();
+    final v = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Digitar o código'),
+        content: TextField(
+          controller: typed,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(hintText: 'Números do código de barras'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, typed.text.trim()), child: const Text('Usar esse código')),
+        ],
+      ),
+    );
+    typed.dispose();
+    if (v != null && v.isNotEmpty && mounted && !done) {
+      done = true;
+      Navigator.pop(context, v);
+    }
+  }
+
+  Widget scanError(BuildContext context, MobileScannerException error) {
+    final denied = error.errorCode == MobileScannerErrorCode.permissionDenied;
+    return Container(
+      color: Colors.black,
+      padding: const EdgeInsets.all(28),
+      alignment: Alignment.center,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.no_photography_outlined, size: 52, color: Colors.white),
+        const SizedBox(height: 16),
+        Text(
+          denied ? 'A câmera está sem permissão' : 'Não foi possível abrir a câmera',
+          textAlign: TextAlign.center,
+          style: ts(Colors.white, 18, FontWeight.w800),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          denied
+              ? 'Para escanear, libere a câmera nas configurações do celular: Ajustes > Aplicativos > Coleção na Pista > Permissões > Câmera. Ou digite o código à mão.'
+              : 'Feche e abra de novo. Se continuar, digite o código à mão.',
+          textAlign: TextAlign.center,
+          style: ts(const Color(0xFFCCCCCC), 14),
+        ),
+        const SizedBox(height: 20),
+        FilledButton.icon(onPressed: manualEntry, icon: const Icon(Icons.keyboard_outlined), label: const Text('Digitar o código à mão')),
+      ]),
+    );
   }
 
   void onDetect(BarcodeCapture capture) {
@@ -2695,7 +2789,7 @@ class _ScanPageState extends State<ScanPage> {
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(fit: StackFit.expand, children: [
-        MobileScanner(controller: controller, onDetect: onDetect),
+        MobileScanner(controller: controller, onDetect: onDetect, errorBuilder: scanError),
         IgnorePointer(child: CustomPaint(painter: ScanOverlay())),
         SafeArea(
           child: Padding(
@@ -2708,6 +2802,17 @@ class _ScanPageState extends State<ScanPage> {
               const SizedBox(width: 12),
               Text('COLEÇÃO NA PISTA',
                   style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, letterSpacing: 3.0)),
+              const Spacer(),
+              // Lanterna: ajuda muito a ler o código em lugar escuro.
+              ValueListenableBuilder<MobileScannerState>(
+                valueListenable: controller,
+                builder: (_, state, __) {
+                  final on = state.torchState == TorchState.on;
+                  final unavailable = state.torchState == TorchState.unavailable;
+                  return iconBtn(p, on ? Icons.flash_on : Icons.flash_off, unavailable ? null : () => controller.toggleTorch(),
+                      tip: on ? 'Desligar lanterna' : 'Ligar lanterna', accent: on);
+                },
+              ),
             ]),
           ),
         ),
@@ -2717,7 +2822,16 @@ class _ScanPageState extends State<ScanPage> {
             margin: const EdgeInsets.symmetric(horizontal: 24),
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(16)),
-            child: Text('Aponte a câmera para o código de barras da embalagem', textAlign: TextAlign.center, style: ts(Colors.white, 14, FontWeight.w700)),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text('Aponte a câmera para o código de barras da embalagem. Se estiver escuro, toque na lanterna.',
+                  textAlign: TextAlign.center, style: ts(Colors.white, 14, FontWeight.w700)),
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: manualEntry,
+                icon: const Icon(Icons.keyboard_outlined, color: Colors.white),
+                label: const Text('Digitar o código à mão', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+              ),
+            ]),
           ),
         ),
       ]),
